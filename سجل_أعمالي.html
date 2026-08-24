@@ -196,6 +196,16 @@
   .task-mini:last-child{border-bottom:none;}
   .task-mini .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .task-mini .days{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);white-space:nowrap;}
+
+  .recovery-banner{
+    background:#FFF4E5;border:1px solid #E8B84B;border-radius:12px;padding:14px;margin-bottom:16px;
+  }
+  .recovery-banner p{margin:0 0 10px;font-size:13px;color:#7A5A0F;line-height:1.6;}
+  .recovery-banner button{
+    background:#B4763A;color:#fff;border:none;border-radius:10px;padding:10px 16px;
+    font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;margin-inline-end:8px;
+  }
+  .recovery-banner button.dismiss{background:none;color:#7A5A0F;border:1px solid #E8B84B;}
 </style>
 </head>
 <body>
@@ -263,6 +273,8 @@
 
       <button id="saveBtn" class="btn-primary">إضافة</button>
     </div>
+
+    <div id="recoveryBanner"></div>
 
     <div class="section-label" style="margin-top:0;">فلترة حسب التصنيف</div>
     <div class="chips" id="filterChips" style="margin-bottom:14px;"></div>
@@ -381,6 +393,7 @@ let filterCategory = null; // null = show all
 
 const colors = ['c1','c2','c3','c4','c5','c6','c7'];
 function colorFor(cat){
+  if(!cat) cat = 'غير مصنف';
   let h=0;
   for(let i=0;i<cat.length;i++) h=(h*31+cat.charCodeAt(i))%colors.length;
   return `var(--${colors[Math.abs(h)]})`;
@@ -403,7 +416,12 @@ document.getElementById('todayDate').textContent = new Date().toLocaleDateString
 document.getElementById('taskDate').value = new Date().toISOString().slice(0,10);
 
 function escapeHtml(str){ const d=document.createElement('div'); d.textContent=str; return d.innerHTML; }
-function dateLabel(dstr){ const d=new Date(dstr+'T00:00:00'); return d.toLocaleDateString('ar-SA',{weekday:'long',day:'numeric',month:'long'}); }
+function dateLabel(dstr){
+  if(!dstr) return 'بدون تاريخ';
+  const d=new Date(dstr+'T00:00:00');
+  if(isNaN(d.getTime())) return dstr;
+  return d.toLocaleDateString('ar-SA',{weekday:'long',day:'numeric',month:'long'});
+}
 function findCat(name){ return categories.find(c=>c.name===name); }
 
 /* ============ Load / Save ============ */
@@ -422,22 +440,15 @@ async function loadAll(){
       {name:'اعمال شخصية', subs:['ترفيه','مشاوير','استراحة','تطبيقات AI','اخرى']},
       {name:'عمل يحتاج متابعة', subs:[]}
     ];
-    await saveCategories();
+    // ملاحظة: لا نحفظ هذه القيم تلقائيًا هنا، حتى لا تُكتب فوق بيانات حقيقية في حال فشل الاتصال مؤقتًا.
+    // ستُحفظ فقط عند أول تعديل فعلي يقوم به المستخدم.
   } else if(typeof categories[0] === 'string'){
     categories = categories.map(c=>({name:c, subs:[]}));
     await saveCategories();
   }
 
   if(!entries){
-    entries=[
-      {id:'seed1', text:'توظيف سعوديين سعوده', category:'رشف', subcategory:'اخرى', effort:2, date:'2026-08-04', done:false, createdAt:Date.now()-6},
-      {id:'seed2', text:'تحليل شينات التوصيل واتخاذ قرار التوصيل ارميما', category:'اعمال شخصية', subcategory:'تطبيقات AI', effort:2, date:'2026-08-04', done:false, createdAt:Date.now()-5},
-      {id:'seed3', text:'قمت بتعديل برنامج الادارة الشخصية', category:'اعمال شخصية', subcategory:'تطبيقات AI', effort:2, date:'2026-08-04', done:false, createdAt:Date.now()-4},
-      {id:'seed4', text:'ارسلت للموظفين المرشحين لتوظيف فرع عنيزة والبكيرية', category:'رشف', subcategory:'اخرى', effort:1, date:'2026-08-04', done:false, createdAt:Date.now()-3},
-      {id:'seed5', text:'عدلت صور 6 مشروبات باردة على جيمناي ورفعتهم على اوردر', category:'رشف', subcategory:'اوردر', effort:2, date:'2026-08-04', done:false, createdAt:Date.now()-2},
-      {id:'seed6', text:'عدلت مسميات خيارات الاضافة وسحبت تقارير توضيح اعداد طلبات التوصيل', category:'رشف', subcategory:'فودكس', effort:2, date:'2026-08-04', done:false, createdAt:Date.now()-1}
-    ];
-    await saveEntries();
+    entries=[];
   }
 
   selectedCategory = categories[0].name;
@@ -642,16 +653,22 @@ function renderList(){
   }
 
   let html = '';
-  if(important.length){
-    html += `<div class="section-label">⭐ مهم</div>` + important.map(e=>taskHtml(e,true)).join('');
+  try{
+    if(important.length){
+      html += `<div class="section-label">⭐ مهم</div>` + important.map(e=>taskHtml(e,true)).join('');
+    }
+    if(normal.length){
+      html += `<div class="section-label">قيد التنفيذ</div>` + normal.map(e=>taskHtml(e,false)).join('');
+    }
+    if(done.length){
+      html += `<div class="section-label">منجز</div>` + done.map(e=>taskHtml(e,false)).join('');
+    }
+    el.innerHTML = html;
+  }catch(err){
+    console.error('renderList error', err);
+    el.innerHTML = `<div class="empty"><div class="big">⚠️</div>صار خطأ بعرض القائمة، بياناتك محفوظة وآمنة.<br><span style="font-size:11px;">${escapeHtml(err.message||'')}</span></div>`;
+    return;
   }
-  if(normal.length){
-    html += `<div class="section-label">قيد التنفيذ</div>` + normal.map(e=>taskHtml(e,false)).join('');
-  }
-  if(done.length){
-    html += `<div class="section-label">منجز</div>` + done.map(e=>taskHtml(e,false)).join('');
-  }
-  el.innerHTML = html;
 
   el.querySelectorAll('[data-action=toggle]').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
@@ -1136,48 +1153,8 @@ function isScheduleEmpty(){
 }
 
 async function seedDefaultSchedule(){
-  if(!isScheduleEmpty()) return;
-  const fajrMin = parseTimeToMinutes(prayerTimings.Fajr);
-  const dhuhrMin = parseTimeToMinutes(prayerTimings.Dhuhr);
-  const maghribMin = parseTimeToMinutes(prayerTimings.Maghrib);
-  const ishaMin = parseTimeToMinutes(prayerTimings.Isha);
-
-  const startSlot = Math.ceil(fajrMin/30)*30;
-  const dhuhrSlot = Math.floor(dhuhrMin/30)*30;
-  const maghribSlot = Math.floor(maghribMin/30)*30;
-  const ishaSlot = Math.floor(ishaMin/30)*30;
-  const endOfDaySlot = 23*60;
-
-  function setDay(day, slot, value){
-    if(!scheduleData.days[day]) scheduleData.days[day] = {};
-    scheduleData.days[day][String(slot)] = value;
-  }
-
-  // رياضة + إفطار بعد الفجر — كل يوم ما عدا الجمعة والسبت
-  ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس'].forEach(day=>{
-    setDay(day, startSlot, 'رياضة');
-    setDay(day, startSlot+30, 'رياضة');
-    setDay(day, startSlot+60, 'إفطار');
-  });
-
-  // الجمعة: بعد صلاة الجمعة، ساعتين قهوة الأهل وغداء الجمعة
-  for(let s=dhuhrSlot+30; s<dhuhrSlot+30+120; s+=30){
-    setDay('الجمعة', s, 'قهوة الأهل وغداء الجمعة');
-  }
-
-  // كل يوم بين المغرب والعشاء: قهوة الأهل (ما عدا الخميس)
-  ARABIC_DAYS.filter(d=>d!=='الخميس').forEach(day=>{
-    for(let s=maghribSlot+30; s<ishaSlot; s+=30){
-      setDay(day, s, 'قهوة الأهل');
-    }
-  });
-
-  // الخميس: من بعد المغرب إلى 11 الليل — استراحة أهلي
-  for(let s=maghribSlot+30; s<endOfDaySlot; s+=30){
-    setDay('الخميس', s, 'استراحة أهلي');
-  }
-
-  await saveSchedule();
+  // تم إيقاف هذه الميزة لتفادي مخاطر الكتابة فوق بيانات حقيقية عند فشل الاتصال المؤقت
+  return;
 }
 
 async function initSchedule(){
@@ -1197,8 +1174,39 @@ async function initSchedule(){
   renderScheduleGrid();
 }
 
+/* ============ Recovery: check for old localStorage data ============ */
+function checkLocalRecovery(){
+  try{
+    const oldRaw = localStorage.getItem('work-entries');
+    if(!oldRaw) return;
+    const oldEntries = JSON.parse(oldRaw);
+    if(!Array.isArray(oldEntries) || oldEntries.length===0) return;
+
+    const currentIds = new Set(entries.map(e=>e.id));
+    const missing = oldEntries.filter(e=> e && e.id && !currentIds.has(e.id));
+    if(missing.length===0) return;
+
+    const banner = document.getElementById('recoveryBanner');
+    banner.innerHTML = `<div class="recovery-banner">
+      <p>🔎 لقينا <b>${missing.length}</b> مهمة محفوظة على هذا الجهاز مو موجودة بقائمتك الحالية (يحتمل تكون من بيانات قديمة). تبي نرجعها؟</p>
+      <button id="doRecoverBtn">استعادتها الآن</button>
+      <button class="dismiss" id="dismissRecoverBtn">تجاهل</button>
+    </div>`;
+    document.getElementById('doRecoverBtn').addEventListener('click', async ()=>{
+      entries = entries.concat(missing);
+      await saveEntries();
+      banner.innerHTML = `<div class="recovery-banner"><p>✅ تمت استعادة ${missing.length} مهمة بنجاح.</p></div>`;
+      renderList();
+    });
+    document.getElementById('dismissRecoverBtn').addEventListener('click', ()=>{
+      banner.innerHTML = '';
+    });
+  }catch(e){ console.error('recovery check failed', e); }
+}
+
 selectedEffort=2;
-loadAll();
+loadAll().then(checkLocalRecovery);
 </script>
 </body>
 </html>
+
